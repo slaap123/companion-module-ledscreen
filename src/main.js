@@ -15,6 +15,7 @@ class LEDScreenModule extends InstanceBase {
 		this.events = [] // { eventId, name } of the Atletiek.nu events on the LedScreen server
 		this.currentEvent = {} // screenKey -> Atletiek.nu event id the screen is set to
 		this.currentTitle = null
+		this.lap = null // state of the lap counter on the LedScreen server (GET /lapcontrol/state), null if unknown
 		this.buttonShowMap = {} // Track show values per button
 		this.previews = {} // screenKey -> { width, height, data, scaled }
 		this.previewSubscriptions = {} // feedbackId -> preview target
@@ -31,7 +32,11 @@ class LEDScreenModule extends InstanceBase {
 			{ id: 9, label: 'Ruler' },
 			{ id: 10, label: 'NDI' },
 			{ id: 11, label: 'FTB' },
-			{ id: 12, label: 'DEBUG' },
+			// same numbers as ShowE in LedScreen, in the order of its admin page (ShowOrder: LapCounter before Custom)
+			{ id: 15, label: 'Lapteller' },
+			{ id: 12, label: 'Custom' },
+			{ id: 13, label: 'DEBUG' },
+			{ id: 14, label: 'LineScan' },
 		]
 		this.CurrentIsGroup = false;
 		this.Groups = {};
@@ -148,7 +153,17 @@ class LEDScreenModule extends InstanceBase {
 			this.fetchLogo()
 			this.fetchTitles()
 			this.fetchEvents()
+			if (!this.lap) this.fetchLapState()
 		}, 60000)
+		this.startLapPolling()
+	}
+
+	// The laps also change from MQTT and the scoreboard, so they are polled more often; only while the server has a lap counter
+	startLapPolling() {
+		clearInterval(this.lapTimer)
+		this.lapTimer = setInterval(() => {
+			if (this.lap) this.fetchLapState()
+		}, 2000)
 	}
 
 	initUDPListener() {
@@ -158,6 +173,7 @@ class LEDScreenModule extends InstanceBase {
 		this.fetchLogo()
 		this.fetchTitles()
 		this.fetchEvents()
+		this.fetchLapState()
 	}
 
 	async fetchScreens() {
@@ -290,6 +306,66 @@ class LEDScreenModule extends InstanceBase {
 		this.checkFeedbacks('screen_event')
 	}
 
+	// The lap counter state (needs a LedScreen with the /lapcontrol routes)
+	async fetchLapState() {
+		try {
+			const res = await fetch(`http://${this.serverIp}:${this.serverPort}/lapcontrol/state`)
+			if (!res.ok) throw new Error(`HTTP ${res.status}`)
+			this.setLapState(await res.json())
+		} catch (err) {
+			if (this.lap) this.log('debug', `Kan lapteller niet laden: ${err.message}`)
+			this.setLapState(null)
+		}
+	}
+
+	setLapState(state) {
+		const racesChanged = JSON.stringify(state?.races ?? []) !== JSON.stringify(this.lap?.races ?? [])
+		this.lap = state
+		this.setVariableValues({
+			lap_laps: state?.laps ?? '',
+			lap_start: state?.start ?? '',
+			lap_race: state ? this.lapRaceName(state.race) : '',
+			lap_event: state?.eventName ?? '',
+		})
+		this.checkFeedbacks('lap_race_active', 'lap_showing', 'lap_count')
+		if (racesChanged) {
+			this.updateActions()
+			this.updateFeedbacks()
+			this.updatePreset()
+		}
+	}
+
+	// '' is the current event: its distance divided by the lap distance
+	lapRaceName(key) {
+		if (!key) return 'Huidig onderdeel'
+		return this.lap?.races?.find((race) => race.Key === key)?.Name ?? key
+	}
+
+	lapRaceChoices() {
+		return [
+			{ id: '', label: 'Huidig onderdeel' },
+			...(this.lap?.races ?? []).map((race) => ({ id: race.Key, label: `${race.Name} (${race.Laps} ronden)` })),
+		]
+	}
+
+	// action: minus, plus, reset, logo or race (with the race key)
+	async sendLap(action, race) {
+		const query = action === 'race' ? `?race=${encodeURIComponent(race ?? '')}` : ''
+		const url = `http://${this.serverIp}:${this.serverPort}/lapcontrol/${action}${query}`
+		try {
+			const res = await fetch(url)
+			if (res.ok) {
+				this.setLapState(await res.json())
+			} else if (res.status === 404) {
+				this.log('error', `Lapteller: ${action === 'race' ? `race "${race}" bestaat niet` : `onbekende actie ${action}`} (of LedScreen is te oud voor de lapteller)`)
+			} else {
+				this.log('error', `Fout bij lapteller (${res.status}): ${await res.text()}`)
+			}
+		} catch (err) {
+			this.log('error', `Fout bij lapteller: ${err.message}`)
+		}
+	}
+
 	// Makes the named title the active one on every LedScreen computer (each has its own active title)
 	async sendTitle(title) {
 		const hosts = new Set(
@@ -340,6 +416,10 @@ class LEDScreenModule extends InstanceBase {
 			{ variableId: 'talm_base_height', name: 'Talm basis hoogte (cm)' },
 			{ variableId: 'talm_base_height_m', name: 'Talm basis hoogte (m)' },
 			{ variableId: 'current_title', name: 'Actieve titel' },
+			{ variableId: 'lap_laps', name: 'Lapteller: ronden te gaan' },
+			{ variableId: 'lap_start', name: 'Lapteller: ronden na reset' },
+			{ variableId: 'lap_race', name: 'Lapteller: gekozen race' },
+			{ variableId: 'lap_event', name: 'Lapteller: huidig onderdeel' },
 		]
 
 		for (const [, screen] of Object.entries(this.screens)) {
@@ -484,6 +564,55 @@ class LEDScreenModule extends InstanceBase {
 				const eventId = Number(feedback.options.event)
 				return keys.length > 0 && keys.every((key) => this.currentEvent[key] === eventId)
 			},
+		}
+		feedbacks.lap_count = {
+			type: 'advanced',
+			name: 'Lapteller: ronden als tekst',
+			description: 'Zet de ronden die nog te gaan zijn als tekst op de knop (op één regel).',
+			options: [],
+			callback: () => (this.lap ? oneLineText(`${this.lap.laps}`) : {}),
+		}
+		feedbacks.lap_race_active = {
+			type: 'boolean',
+			name: 'Lapteller: race gekozen',
+			description: 'Kleurt de knop als deze race gekozen is voor de reset.',
+			defaultStyle: {
+				bgcolor: combineRgb(0, 0, 0x90),
+				color: combineRgb(255, 255, 255),
+			},
+			options: [
+				{
+					type: 'dropdown',
+					id: 'race',
+					label: 'Race',
+					default: '',
+					choices: this.lapRaceChoices(),
+					allowCustom: true,
+				},
+			],
+			callback: (feedback) => this.lap !== null && (this.lap.race ?? '') === (feedback.options.race ?? ''),
+		}
+		feedbacks.lap_showing = {
+			type: 'boolean',
+			name: 'Lapteller: schermen tonen',
+			description: 'Kleurt de knop als een lapteller-scherm de lapteller (of het logo) toont.',
+			defaultStyle: {
+				bgcolor: combineRgb(0, 0x60, 0),
+				color: combineRgb(255, 255, 255),
+			},
+			options: [
+				{
+					type: 'dropdown',
+					id: 'show',
+					label: 'Toont',
+					default: 'LapCounter',
+					choices: [
+						{ id: 'LapCounter', label: 'Lapteller' },
+						{ id: 'Logo', label: 'Logo' },
+					],
+				},
+			],
+			callback: (feedback) => (this.lap?.screens ?? []).some((screen) => screen.show === feedback.options.show),
 		}
 		feedbacks.title_active = {
 			type: 'boolean',
@@ -901,6 +1030,51 @@ class LEDScreenModule extends InstanceBase {
 					if (event.options.show && !this.requireSelection(event.controlId)) return
 					if (!(await this.sendTitle(title))) return
 					if (event.options.show) await this.sendShowToScreen(this.selectedScreen, 8)
+				},
+			},
+			lap_counter: {
+				name: 'Lapteller: knop',
+				description: '-1 ronde, +1 ronde, reset of logo, net als de knoppen op /lapcontrol en de MQTT knoppen 1-4.',
+				options: [
+					{
+						type: 'dropdown',
+						id: 'action',
+						label: 'Knop',
+						default: 'minus',
+						choices: [
+							{ id: 'minus', label: '-1 ronde' },
+							{ id: 'plus', label: '+1 ronde' },
+							{ id: 'reset', label: 'Reset' },
+							{ id: 'logo', label: 'Logo' },
+						],
+					},
+				],
+				callback: async (event) => {
+					await this.sendLap(event.options.action)
+				},
+			},
+			lap_race: {
+				name: 'Lapteller: kies race',
+				description: 'Kiest de race waar een reset mee begint; "Huidig onderdeel" rekent de ronden uit de afstand van het onderdeel.',
+				options: [
+					{
+						type: 'dropdown',
+						id: 'race',
+						label: 'Race',
+						default: '',
+						choices: this.lapRaceChoices(),
+						allowCustom: true,
+					},
+					{
+						type: 'checkbox',
+						id: 'reset',
+						label: 'Daarna ook resetten',
+						default: false,
+					},
+				],
+				callback: async (event) => {
+					await this.sendLap('race', event.options.race ?? '')
+					if (event.options.reset) await this.sendLap('reset')
 				},
 			},
 			restore_screens: {
@@ -1380,6 +1554,15 @@ class LEDScreenModule extends InstanceBase {
 			presets[`event_show_${event.eventId}`] = this.createEventPreset(event, true)
 		}
 
+		// Lap counter presets
+		if (this.lap) {
+			presets.lap_count = this.createLapPreset('count')
+			for (const action of ['minus', 'plus', 'reset', 'logo']) presets[`lap_${action}`] = this.createLapPreset(action)
+			for (const choice of this.lapRaceChoices()) {
+				presets[`lap_race_${choice.id || 'event'}`] = this.createLapRacePreset(choice)
+			}
+		}
+
 		// Title presets: make the title active, and make it active + show it on the selection
 		for (const [i, title] of this.titles.entries()) {
 			presets[`title_${i}`] = this.createTitlePreset(title, false)
@@ -1781,6 +1964,55 @@ ${lines} regels`,
 		}
 	}
 
+	createLapPreset(action) {
+		const labels = { count: 'Ronden', minus: '-1\nronde', plus: '+1\nronde', reset: 'Reset', logo: 'Logo' }
+		const feedbacks = []
+		if (action === 'count') feedbacks.push({ feedbackId: 'lap_count', options: {} })
+		if (action === 'logo') feedbacks.push({ feedbackId: 'lap_showing', options: { show: 'Logo' }, style: { bgcolor: combineRgb(0, 0x60, 0) } })
+		if (action === 'count') feedbacks.push({ feedbackId: 'lap_showing', options: { show: 'LapCounter' }, style: { bgcolor: combineRgb(0, 0x60, 0) } })
+		return {
+			type: 'button',
+			category: 'Lapteller',
+			name: action === 'count' ? 'Lapteller: ronden te gaan' : `Lapteller: ${labels[action].replace('\n', ' ')}`,
+			style: {
+				show_topbar: false,
+				text: action === 'count' ? `$(${this.label}:lap_laps)` : labels[action],
+				size: action === 'count' ? 18 : 'auto',
+				color: combineRgb(255, 255, 255),
+				bgcolor: combineRgb(0, 0, 0),
+			},
+			steps: [
+				{
+					down: action === 'count' ? [] : [{ actionId: 'lap_counter', options: { action } }],
+					up: [],
+				},
+			],
+			feedbacks,
+		}
+	}
+
+	createLapRacePreset(choice) {
+		return {
+			type: 'button',
+			category: 'Lapteller race',
+			name: `Lapteller race ${choice.label}`,
+			style: {
+				show_topbar: false,
+				text: choice.id ? choice.label.replace(/ \(/, '\n(') : 'Huidig\nonderdeel',
+				size: 'auto',
+				color: combineRgb(255, 255, 255),
+				bgcolor: combineRgb(0, 0, 0),
+			},
+			steps: [
+				{
+					down: [{ actionId: 'lap_race', options: { race: choice.id, reset: true } }],
+					up: [],
+				},
+			],
+			feedbacks: [{ feedbackId: 'lap_race_active', options: { race: choice.id }, style: { bgcolor: combineRgb(0, 0, 0x90) } }],
+		}
+	}
+
 	createTitlePreset(title, show) {
 		return {
 			type: 'button',
@@ -1973,11 +2205,14 @@ ${lines} regels`,
 		this.fetchLogo()
 		this.fetchTitles()
 		this.fetchEvents()
+		this.fetchLapState()
 		this.startPolling()
 		this.startPreviewPolling()
 	}
 
 	async destroy() {
+		clearInterval(this.lapTimer)
+		this.lapTimer = null
 		if (this.pollTimer) {
 			clearInterval(this.pollTimer)
 			this.pollTimer = null

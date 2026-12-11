@@ -29,7 +29,7 @@ Na elke knopdruk worden de previews meteen ververst, en een seconde later nog ee
 **Selectie en shows**
 
 - **Selecteer scherm** / **Selecteer groep**: kiest waar de volgende knoppen naartoe sturen.
-- **Stuur show naar geselecteerd scherm**: Anu, Logo, Dia, Talm, Hidden, SB, IsoLynx, TOD, Title, Ruler, NDI, FTB of DEBUG.
+- **Stuur show naar geselecteerd scherm**: Anu, Logo, Dia, Talm, Hidden, SB, IsoLynx, TOD, Title, Ruler, NDI, FTB, Lapteller, Custom, DEBUG of LineScan.
 - **Stuur show naar all**: dezelfde show op alle schermen (bij Logo ook met een logo).
 - **Stuur show logo+ het logo naar geselecteerd scherm / alle schermen**: zet de Logo show met het gekozen logo.
 - **Stuur restore naar geselecteerd scherm** / **Stuur restore**: zet de vorige show terug.
@@ -62,6 +62,14 @@ Elke Talm actie heeft een optie **Scherm of groep**: _Geselecteerd scherm/groep_
 
 De basis diepte en hoogte gelden voor alle schermen samen.
 
+**Lapteller**
+
+De lapteller hoort bij de LedScreen server uit de instellingen (niet bij de selectie). De knoppen werken net als die op de `/lapcontrol` pagina en de MQTT knoppen 1-4: ze zetten de schermen die op het Lapteller tabblad aangevinkt zijn op de Lapteller show (of op het logo).
+
+- **Lapteller: knop**: -1 ronde, +1 ronde, Reset of Logo. Reset begint bij de ronden van de gekozen race.
+- **Lapteller: kies race**: kiest de race waar een reset mee begint (bijv. 1500 m of 3000 m steeple; welke er zijn hangt af van de rondeafstand). _Huidig onderdeel_ rekent de ronden uit de afstand van het huidige onderdeel. Zet _Daarna ook resetten_ aan om de teller meteen op die ronden te zetten.
+- Dit werkt alleen met een LedScreen versie met de lapteller (`/lapcontrol`). De stand wordt elke 2 seconden opgehaald, zodat ook MQTT knoppen en het automatisch naar het logo gaan bij de uitslag op de knoppen te zien zijn.
+
 ### Feedbacks
 
 - **Highlight laatst geselecteerde schermknop**: kleurt de laatst ingedrukte scherm/groepknop (standaard donkergroen).
@@ -70,6 +78,9 @@ De basis diepte en hoogte gelden voor alle schermen samen.
 - **Preview van scherm/groep**: toont de inhoud van het scherm (of het eerste scherm van de groep) als achtergrond, optioneel met een donkere balk voor de tekst. Werkt alleen als previews aan staan.
 - **Event actief op scherm/groep**: kleurt de knop als het scherm (of alle schermen van de groep) op het gekozen Atletiek.nu event staat (standaard donkerblauw).
 - **Titel actief**: kleurt de knop als de gekozen titel de actieve titel is (standaard donkerblauw).
+- **Lapteller: ronden als tekst**: zet de ronden die nog te gaan zijn op de knop, op één regel.
+- **Lapteller: race gekozen**: kleurt de knop als die race gekozen is voor de reset (standaard donkerblauw).
+- **Lapteller: schermen tonen**: kleurt de knop als een lapteller-scherm de lapteller (of het logo) toont (standaard donkergroen).
 - **Waarschuwing: geen scherm geselecteerd**: kleurt de knop als er niets geselecteerd is en knippert een foutmelding bij indrukken. Kleuren en tekst zijn in te stellen.
 - **Talm: diepte als knoptekst** / **Talm: hoogte als knoptekst**: zet de knoptekst op basis + offset (bijv. `55cm` of `2.10m`). De tekst krijgt een vaste lettergrootte zodat de waarde op één regel blijft. Standaard volgt de tekst automatisch de offset van de stuur actie op dezelfde knop, dus de knop toont precies wat hij verstuurt. Zet _Offset van de stuur-actie op deze knop gebruiken_ uit om zelf een offset in te vullen.
 
@@ -86,6 +97,10 @@ Knoppen die je al geplaatst had krijgen nieuwe feedbacks of kleuren niet vanzelf
 | `$(ledscreen:talm_base_height)`               | Huidige basis hoogte in cm                         |
 | `$(ledscreen:talm_base_height_m)`             | Huidige basis hoogte als `2.00m`                   |
 | `$(ledscreen:current_title)`                  | Naam van de actieve titel                          |
+| `$(ledscreen:lap_laps)`                       | Lapteller: ronden die nog te gaan zijn             |
+| `$(ledscreen:lap_start)`                      | Lapteller: ronden waar een reset mee begint        |
+| `$(ledscreen:lap_race)`                       | Lapteller: gekozen race                            |
+| `$(ledscreen:lap_event)`                      | Lapteller: huidig onderdeel                        |
 
 Vervang `ledscreen` door de naam van jouw verbinding als je die anders genoemd hebt.
 
@@ -97,6 +112,8 @@ Vervang `ledscreen` door de naam van jouw verbinding als je die anders genoemd h
 - **Show icon / Show icon all**: een knop per logo.
 - **Event**: een knop per Atletiek.nu event die de selectie op dat event zet. **Event + Anu**: zet de selectie ook op de Anu show.
 - **Title**: een knop per opgeslagen titel die hem actief maakt. **Title + show**: maakt hem actief en zet het geselecteerde scherm op de Title show.
+- **Lapteller**: ronden (groen als de lapteller getoond wordt), -1 ronde, +1 ronde, Reset en Logo (groen als het logo getoond wordt).
+- **Lapteller race**: een knop per race (en _Huidig onderdeel_) die de race kiest en meteen reset. Alleen als de LedScreen server een lapteller heeft.
 - **Scoreboard / Other**: SB regels (4, 6, 8), SB 0.0 en reactietijden.
 - **Talm timer**: 1:00 t/m 6:00 en 30:00, aftellen tot tijdstip, Start, Stop, Reset.
 - **Talm vlag**: ✓, ✗ en Clear.
