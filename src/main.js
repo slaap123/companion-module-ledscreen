@@ -37,6 +37,7 @@ class LEDScreenModule extends InstanceBase {
 			{ id: 12, label: 'Custom' },
 			{ id: 13, label: 'DEBUG' },
 			{ id: 14, label: 'LineScan' },
+			{ id: 16, label: 'Identify' },
 		]
 		this.CurrentIsGroup = false;
 		this.Groups = {};

@@ -29,7 +29,7 @@ Na elke knopdruk worden de previews meteen ververst, en een seconde later nog ee
 **Selectie en shows**
 
 - **Selecteer scherm** / **Selecteer groep**: kiest waar de volgende knoppen naartoe sturen.
-- **Stuur show naar geselecteerd scherm**: Anu, Logo, Dia, Talm, Hidden, SB, IsoLynx, TOD, Title, Ruler, NDI, FTB, Lapteller, Custom, DEBUG of LineScan.
+- **Stuur show naar geselecteerd scherm**: Anu, Logo, Dia, Talm, Hidden, SB, IsoLynx, TOD, Title, Ruler, NDI, FTB, Lapteller, Custom, DEBUG, LineScan of Identify (schermnaam met gekleurde hoeken, om te zien of het scherm goed staat).
 - **Stuur show naar all**: dezelfde show op alle schermen (bij Logo ook met een logo).
 - **Stuur show logo+ het logo naar geselecteerd scherm / alle schermen**: zet de Logo show met het gekozen logo.
 - **Stuur restore naar geselecteerd scherm** / **Stuur restore**: zet de vorige show terug.
